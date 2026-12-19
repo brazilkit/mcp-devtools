@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A pull request only needs to read the code it is testing.
+permissions:
+contents: read
+
+# A newer push to the same branch makes the older run moot.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      # Tests spawn servers and listen on loopback ports; generous timeout for slow CI machines.
+      - run: npm test
+        env:
+          CI: true
+      # The package must work from what npm would publish.
+      - name: Pack and smoke-test the tarball
+        shell: bash
+        run: |
+          npm pack --pack-destination .
+          npm install -g ./mcp-devtools-*.tgz
+          mcp-devtools --version
+          mcp-devtools demo --no-open --port 9230 > demo.log 2>&1 &
+          DEMO_PID=$!
+          ready=""
+          for _ in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:9230/api/health > /dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          kill "$DEMO_PID" || true
+          cat demo.log
+          test -n "$ready"

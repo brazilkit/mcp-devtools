@@ -1,0 +1,20 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+
+# Local recordings and per-machine config (may contain secrets)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+mcp-devtools.config.local.json
+.env
+.env.*
+
+# Browser automation scratch output
+.playwright-mcp/

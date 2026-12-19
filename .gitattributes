@@ -1,0 +1,5 @@
+# Identical line endings on every platform: tests compare multi-line output
+# that comes straight from source files.
+* text=auto eol=lf
+
+*.png binary

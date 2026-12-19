@@ -1,0 +1,165 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { ConfigError, parseServerDefinition } from './load.ts';
+import type { ServerDefinition } from './types.ts';
+import { isRecord } from '../util/jsonrpc.ts';
+
+export interface ClientPreset {
+  id: string;
+  label: string;
+  /** Top-level key that holds the servers. */
+  key: 'mcpServers' | 'servers';
+  /** Whether the client can connect to Streamable HTTP URLs. */
+  supportsUrl: boolean;
+  /** Where the config lives, most relevant first. */
+  paths: (ctx: { cwd: string; home: string; appData: string | undefined }) => string[];
+}
+
+const claudeDesktopPaths = ({ home, appData }: { home: string; appData: string | undefined }): string[] => [
+  process.platform === 'darwin'
+    ? join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
+    : join(appData ?? join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json'),
+];
+
+export const CLIENT_PRESETS: ClientPreset[] = [
+  {
+    id: 'zcode',
+    label: 'ZCode',
+    key: 'mcpServers',
+    supportsUrl: true,
+    paths: ({ cwd, home }) => [join(cwd, '.agents', 'mcp.json'), join(home, '.agents', 'mcp.json')],
+  },
+  {
+    id: 'claude-desktop',
+    label: 'Claude Desktop',
+    key: 'mcpServers',
+    supportsUrl: false,
+    paths: claudeDesktopPaths,
+  },
+  {
+    id: 'cline',
+    label: 'Cline',
+    key: 'mcpServers',
+    supportsUrl: false,
+    paths: claudeDesktopPaths,
+  },
+  {
+    id: 'claude-code',
+    label: 'Claude Code',
+    key: 'mcpServers',
+    supportsUrl: true,
+    paths: ({ cwd, home }) => [join(cwd, '.mcp.json'), join(home, '.claude.json')],
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    key: 'mcpServers',
+    supportsUrl: true,
+    paths: ({ cwd, home }) => [join(cwd, '.cursor', 'mcp.json'), join(home, '.cursor', 'mcp.json')],
+  },
+  {
+    id: 'vscode',
+    label: 'VS Code',
+    key: 'servers',
+    supportsUrl: true,
+    paths: ({ cwd, home, appData }) => [
+      join(cwd, '.vscode', 'mcp.json'),
+      process.platform === 'darwin'
+        ? join(home, 'Library', 'Application Support', 'Code', 'User', 'mcp.json')
+        : join(appData ?? join(home, 'AppData', 'Roaming'), 'Code', 'User', 'mcp.json'),
+    ],
+  },
+  {
+    id: 'windsurf',
+    label: 'Windsurf',
+    key: 'mcpServers',
+    supportsUrl: true,
+    paths: ({ home }) => [join(home, '.codeium', 'windsurf', 'mcp_config.json')],
+  },
+];
+
+export function findPreset(id: string): ClientPreset | undefined {
+  return CLIENT_PRESETS.find((p) => p.id === id);
+}
+
+export function clientConfigPaths(preset: ClientPreset, cwd: string = process.cwd()): string[] {
+  return preset.paths({
+    cwd,
+    home: homedir(),
+    appData: process.env['APPDATA'],
+  });
+}
+
+export function findClientConfig(preset: ClientPreset, cwd: string = process.cwd()): string | null {
+  return clientConfigPaths(preset, cwd).find((p) => existsSync(p)) ?? null;
+}
+
+export interface ServerEntry {
+  name: string;
+  definition: ServerDefinition;
+}
+
+/** Read a client's MCP config, accepting `mcpServers` or `servers` as the container. */
+export function readServerConfig(path: string): { entries: ServerEntry[]; skipped: string[] } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    throw new ConfigError(`${path} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const container = isRecord(raw) ? (raw.mcpServers ?? raw.servers) : undefined;
+  if (!isRecord(container)) {
+    throw new ConfigError(`${path} has no "mcpServers" or "servers" object`);
+  }
+  const entries: ServerEntry[] = [];
+  const skipped: string[] = [];
+  for (const [name, def] of Object.entries(container)) {
+    try {
+      const definition = parseServerDefinition(name, def);
+      if (definition) {
+        entries.push({ name, definition });
+      } else {
+        skipped.push(`${name} (disabled)`);
+      }
+    } catch (err) {
+      skipped.push(`${name} (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+  return { entries, skipped };
+}
+
+export interface UseOptions {
+  mode: 'http' | 'stdio';
+  port: number;
+  /** Command that launches mcp-devtools, split into words. */
+  bin: string[];
+}
+
+/**
+ * The client-side config that points at the proxy: URLs when the client
+ * supports Streamable HTTP, otherwise a stdio command that wraps the server.
+ */
+export function buildUseSnippet(entries: ServerEntry[], preset: ClientPreset, opts: UseOptions): string {
+  const servers: Record<string, unknown> = {};
+  for (const { name, definition } of entries) {
+    if (opts.mode === 'http' && preset.supportsUrl) {
+      servers[name] = {
+        ...(preset.key === 'servers' ? { type: 'http' } : {}),
+        url: `http://127.0.0.1:${opts.port}/${encodeURIComponent(name)}/mcp`,
+      };
+    } else {
+      if (definition.type !== 'stdio') {
+        // Nothing to wrap: a remote server keeps its own URL.
+        servers[name] = { url: definition.url, ...(definition.headers ? { headers: definition.headers } : {}) };
+        continue;
+      }
+      servers[name] = {
+        command: opts.bin[0],
+        args: [...opts.bin.slice(1), 'run', '--name', name, '--', definition.command, ...(definition.args ?? [])],
+        ...(definition.env ? { env: definition.env } : {}),
+      };
+    }
+  }
+  return `${JSON.stringify({ [preset.key]: servers }, null, 2)}\n`;
+}

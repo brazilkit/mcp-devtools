@@ -1,0 +1,62 @@
+{
+  "name": "mcp-devtools",
+  "version": "0.1.0",
+  "description": "Local observability panel for MCP developers: a transparent proxy that records every tool call, with timeline, replay, mock and export.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "devtools",
+    "proxy",
+    "observability",
+    "debugging"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/mcp-devtools/mcp-devtools#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mcp-devtools/mcp-devtools.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mcp-devtools/mcp-devtools/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "mcp-devtools": "bin/mcp-devtools.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run build:ui && npm run build:ts",
+    "build:ui": "vite build",
+    "build:ts": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "dev": "node --watch src/cli/bin.ts",
+    "dev:ui": "vite",
+    "test": "node --test --test-timeout=60000 \"test/unit/**/*.test.ts\" \"test/integration/**/*.test.ts\"",
+    "test:unit": "node --test \"test/unit/**/*.test.ts\"",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "dependencies": {
+    "cross-spawn": "^8.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}
