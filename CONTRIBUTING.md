@@ -65,6 +65,17 @@ These are the decisions we would like you to preserve. If a change needs to brea
 - Conventional commit prefixes (`fix:`, `feat:`, `docs:`, …) are appreciated; a clear first line matters more than the format.
 - Keep unrelated changes out of the same pull request.
 
+## Releasing
+
+CI runs on every push and pull request; publishing is triggered by a tag alone, so pushing to `main` never publishes. To cut a release, set the version and tag the commit on `main` with that version prefixed by `v`:
+
+```bash
+npm version 0.2.0            # updates package.json and package-lock.json, commits, tags v0.2.0
+git push origin main v0.2.0  # pushing the tag is what publishes
+```
+
+The [Release workflow](.github/workflows/release.yml) refuses a tag that does not match the version in `package.json`, then typechecks, builds, runs the tests and publishes to npm with a provenance attestation. It authenticates with the `NPM_TOKEN` repository secret, an npm access token that is allowed to publish this package.
+
 ## Good first issues
 
 These are real gaps, each small enough to finish in an evening. Comment on the issue you want to take so we do not do it twice.

@@ -1,0 +1,43 @@
+name: Release
+
+# Only a tag publishes. Pushing a branch never runs this workflow.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  # Provenance attestations are signed with the run's OIDC token.
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # This job holds a credential, so nothing may come from a cache.
+          package-manager-cache: false
+      - run: npm ci
+      # A tag that does not match package.json would publish the wrong version.
+      - name: Check the tag against package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json"
+            exit 1
+          fi
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+        env:
+          CI: true
+      # prepublishOnly repeats the checks above before the package is packed.
+      - name: Publish
+        run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
