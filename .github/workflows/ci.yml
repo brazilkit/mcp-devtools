@@ -3,6 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
+    # A push that changes only documentation or configuration cannot break the code.
+    paths-ignore:
+      - '.gitattributes'
+      - '.gitignore'
+      - '.github/workflows/**'
+      - 'LICENSE'
+      - '**.md'
+      - 'docs/**'
   pull_request:
 
 # A pull request only needs to read the code it is testing.

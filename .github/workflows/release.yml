@@ -37,7 +37,8 @@ jobs:
         env:
           CI: true
       # prepublishOnly repeats the checks above before the package is packed.
+      # Provenance needs an explicit access level the first time a package is published.
       - name: Publish
-        run: npm publish --provenance
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
