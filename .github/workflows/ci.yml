@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           npm pack --pack-destination .
-          npm install -g ./mcp-devtools-*.tgz
+          npm install -g ./*.tgz
           mcp-devtools --version
           mcp-devtools demo --no-open --port 9230 > demo.log 2>&1 &
           DEMO_PID=$!

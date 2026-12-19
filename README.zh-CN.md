@@ -41,7 +41,7 @@ MCP DevTools 让这一步变得没有必要：
 ## 快速开始
 
 ```bash
-npx mcp-devtools demo
+npx @brazilkit/mcp-devtools demo
 ```
 
 它会启动一个内置的示例 MCP 服务器，通过代理跑几段编排好的会话（快调用、慢调用、工具报错、进度通知、一张图片、一次崩溃），然后在 <http://127.0.0.1:9230> 打开面板。demo 使用独立的数据库，不会碰你真实的录制数据。

@@ -41,7 +41,7 @@ MCP DevTools makes that unnecessary:
 ## Quick start
 
 ```bash
-npx mcp-devtools demo
+npx @brazilkit/mcp-devtools demo
 ```
 
 This starts a bundled example MCP server, drives a few scripted sessions through the proxy (fast calls, slow calls, tool errors, progress notifications, an image, a crash) and opens the panel at <http://127.0.0.1:9230>. It uses its own database, so it never touches your real recordings.
