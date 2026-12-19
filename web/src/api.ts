@@ -5,6 +5,7 @@ import type {
   EventRow,
   ExchangeDetailResponse,
   ExchangeSummary,
+  HealthResponse,
   OverviewResponse,
   Page,
   ReplayResponse,
@@ -80,6 +81,9 @@ export function exchangeParams(query: ExchangeQuery): URLSearchParams {
 }
 
 export const api = {
+  health(): Promise<HealthResponse> {
+    return request<HealthResponse>('/api/health');
+  },
   overview(name?: string | null): Promise<OverviewResponse> {
     const params = new URLSearchParams();
     if (name) {

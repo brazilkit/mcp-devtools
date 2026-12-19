@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { EventKind, EventLevel, ExchangeStatus, SessionMode } from './api.ts';
+import { Icon, type IconName } from './icons.tsx';
 
 const STATUS_LABEL: Record<ExchangeStatus, string> = {
   success: 'ok',
@@ -13,12 +14,12 @@ export function StatusPill({ status }: { status: ExchangeStatus }) {
   return <span className={`pill pill-${status}`}>{STATUS_LABEL[status]}</span>;
 }
 
-const MODE_GLYPH: Record<SessionMode, string> = { stdio: '⌁', http: '⇄', replay: '↺', mock: '▣' };
+const MODE_ICON: Record<SessionMode, IconName> = { stdio: 'terminal', http: 'swap', replay: 'repeat', mock: 'box' };
 
 export function ModeIcon({ mode }: { mode: SessionMode }) {
   return (
     <span className="mode" title={mode === 'http' ? 'Streamable HTTP' : mode}>
-      {MODE_GLYPH[mode] ?? '·'}
+      <Icon name={MODE_ICON[mode] ?? 'box'} size={12} />
     </span>
   );
 }
@@ -43,7 +44,7 @@ export function levelOf(level: EventLevel | null, kind: EventKind): EventLevel {
   return kind === 'raw' || kind === 'orphan' ? 'error' : 'info';
 }
 
-export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
       <h3>{title}</h3>
