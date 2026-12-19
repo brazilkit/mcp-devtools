@@ -208,6 +208,8 @@ Common options: `--config <file>`, `--db <file>`, `--port <n>`, `--host <addr>`,
 
 Servers accept the same shape as common client configs, so you can paste an `mcpServers` block in directly. A server with `command` is stdio (`args`, `env`, `cwd` optional); a server with `url` is Streamable HTTP, or legacy SSE when `"type": "sse"` is set. `${env:NAME}` and `${env:NAME:-default}` in strings are expanded from the environment.
 
+`import` also writes each server's client-side settings, such as a client's own `timeoutMs`, under `clientOptions`; the proxy ignores them and `use` puts them back, so switching a client to the proxy does not change its timeouts.
+
 ## Security and privacy
 
 - **Local by default.** The panel and proxy bind to `127.0.0.1`. Requests with a foreign `Host` or `Origin` header are rejected, so a web page you happen to visit cannot drive the proxy.

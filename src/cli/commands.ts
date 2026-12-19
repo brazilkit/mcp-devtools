@@ -10,6 +10,7 @@ import {
   findClientConfig,
   findPreset,
   readServerConfig,
+  type ServerEntry,
 } from '../config/clients.ts';
 import { loadConfig } from '../config/load.ts';
 import { DEFAULT_RETENTION_DAYS, type DevtoolsConfig, type ServerDefinition } from '../config/types.ts';
@@ -47,6 +48,11 @@ function describe(def: ServerDefinition): string {
     case 'http':
       return `HTTP   ${def.url}`;
   }
+}
+
+/** The client's own entry settings (e.g. `timeoutMs`) travel with the server, so `use` can put them back. */
+function withClientOptions(entry: ServerEntry): ServerDefinition {
+  return entry.extra ? { ...entry.definition, clientOptions: entry.extra } : entry.definition;
 }
 
 function dbPathOf(args: ParsedArgs): string {
@@ -332,7 +338,7 @@ export async function cmdImport(args: ParsedArgs): Promise<void> {
   const existing = existsSync(out) ? loadConfig({ path: out }).config : { servers: {} };
   const merged: DevtoolsConfig = {
     ...existing,
-    servers: { ...existing.servers, ...Object.fromEntries(entries.map((e) => [e.name, e.definition])) },
+    servers: { ...existing.servers, ...Object.fromEntries(entries.map((e) => [e.name, withClientOptions(e)])) },
   };
   writeFileSync(out, `${JSON.stringify(merged, null, 2)}\n`);
   info(`imported ${entries.length} server(s) from ${presetLabel} config ${path}`);
@@ -359,7 +365,11 @@ export async function cmdUse(args: ParsedArgs): Promise<void> {
     throw new CliError(`unknown client "${clientId}". Known: ${CLIENT_IDS}`);
   }
   const loaded = loadConfig({ path: flagString(args.flags, 'config') });
-  const entries = Object.entries(loaded.config.servers).map(([name, definition]) => ({ name, definition }));
+  const entries = Object.entries(loaded.config.servers).map(([name, definition]) => ({
+    name,
+    definition,
+    extra: definition.clientOptions,
+  }));
   if (entries.length === 0) {
     throw new CliError('no servers configured — run "mcp-devtools import --client <id>" first, or add servers to mcp-devtools.config.json');
   }
@@ -373,6 +383,7 @@ export async function cmdUse(args: ParsedArgs): Promise<void> {
   }
   const bin = (flagString(args.flags, 'bin') ?? DEFAULT_BIN).split(/\s+/).filter(Boolean);
   process.stdout.write(buildUseSnippet(entries, preset, { mode: mode === 'http' && preset.supportsUrl ? 'http' : 'stdio', port, bin }));
+  info(`paste it into ${preset.target}`);
 }
 
 export async function cmdList(args: ParsedArgs): Promise<void> {

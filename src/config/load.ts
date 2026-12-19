@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isRecord } from '../util/jsonrpc.ts';
 import { globalConfigPath, projectConfigFiles } from '../util/paths.ts';
-import type { DevtoolsConfig, ServerDefinition } from './types.ts';
+import type { ClientOptions, DevtoolsConfig, ServerDefinition } from './types.ts';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -47,10 +47,14 @@ export function parseServerDefinition(name: string, raw: unknown): ServerDefinit
   if (raw.disabled === true) {
     return null;
   }
+  if (raw.clientOptions !== undefined && !isRecord(raw.clientOptions)) {
+    throw new ConfigError(`server "${name}": clientOptions must be an object`);
+  }
+  const clientOptions: ClientOptions = isRecord(raw.clientOptions) ? { clientOptions: raw.clientOptions } : {};
   if (typeof raw.url === 'string') {
     const legacy = raw.transport === 'sse' || raw.type === 'sse' || raw.type === 'http+sse';
     const headers = strRecord(raw.headers, `server "${name}": headers`);
-    return { type: legacy ? 'sse' : 'http', url: expandEnv(raw.url), ...(headers ? { headers } : {}) };
+    return { type: legacy ? 'sse' : 'http', url: expandEnv(raw.url), ...(headers ? { headers } : {}), ...clientOptions };
   }
   if (typeof raw.command === 'string') {
     if (raw.args !== undefined && !Array.isArray(raw.args)) {
@@ -63,6 +67,7 @@ export function parseServerDefinition(name: string, raw: unknown): ServerDefinit
       ...(raw.args !== undefined ? { args: raw.args.map((a) => expandEnv(String(a))) } : {}),
       ...(env ? { env } : {}),
       ...(typeof raw.cwd === 'string' ? { cwd: expandEnv(raw.cwd) } : {}),
+      ...clientOptions,
     };
   }
   throw new ConfigError(`server "${name}" needs either "command" (stdio) or "url" (HTTP)`);
