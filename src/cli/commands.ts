@@ -10,6 +10,7 @@ import {
   findClientConfig,
   findPreset,
   readServerConfig,
+  type ServerEntry,
 } from '../config/clients.ts';
 import { loadConfig } from '../config/load.ts';
 import { DEFAULT_RETENTION_DAYS, type DevtoolsConfig, type ServerDefinition } from '../config/types.ts';
@@ -17,7 +18,7 @@ import { playDemoTraffic } from '../demo/traffic.ts';
 import { runMock } from '../mock/mock.ts';
 import { createPanelHandler } from '../panel/router.ts';
 import { startPanel, type PanelServer } from '../panel/server.ts';
-import { startHub } from '../proxy/hub.ts';
+import { startHub, type HubLogLevel } from '../proxy/hub.ts';
 import { runTap } from '../proxy/tap.ts';
 import { Store } from '../store/store.ts';
 import { flagString, type ParsedArgs } from './args.ts';
@@ -47,6 +48,11 @@ function describe(def: ServerDefinition): string {
     case 'http':
       return `HTTP   ${def.url}`;
   }
+}
+
+/** The client's own entry settings (e.g. `timeoutMs`) travel with the server, so `use` can put them back. */
+function withClientOptions(entry: ServerEntry): ServerDefinition {
+  return entry.extra ? { ...entry.definition, clientOptions: entry.extra } : entry.definition;
 }
 
 function dbPathOf(args: ParsedArgs): string {
@@ -81,6 +87,15 @@ function wantsOpen(args: ParsedArgs, config: DevtoolsConfig): boolean {
 function warnIfExposed(host: string): void {
   if (!LOOPBACK.has(host)) {
     warn(`bound to ${host}: anyone who can reach this port can call your MCP servers and read your recordings`);
+  }
+}
+
+/** What the hub reports reaches the terminal: refused requests as warnings, sessions as notes. */
+function hubLog(level: HubLogLevel, message: string): void {
+  if (level === 'warn') {
+    warn(message);
+  } else {
+    info(message);
   }
 }
 
@@ -123,6 +138,7 @@ export async function cmdStart(args: ParsedArgs): Promise<void> {
       fallback: panel,
       maxBodyBytes: config.maxBodyBytes,
       idleTimeoutMs: config.idleTimeoutMs,
+      onlog: hubLog,
     });
   } catch (err) {
     if (isAddrInUse(err)) {
@@ -257,7 +273,8 @@ export async function cmdDemo(args: ParsedArgs): Promise<void> {
   const panel = createPanelHandler({ store, mode: 'hub', port, dbPath, hubServers: config.servers });
   let hub: Awaited<ReturnType<typeof startHub>>;
   try {
-    hub = await startHub({ config, store, port, host: DEFAULT_HOST, fallback: panel });
+    // The demo's own traffic would be noise; only complaints reach the terminal.
+    hub = await startHub({ config, store, port, host: DEFAULT_HOST, fallback: panel, onlog: (level, message) => void (level === 'warn' && warn(message)) });
   } catch (err) {
     if (isAddrInUse(err)) {
       throw new CliError(`port ${port} is already in use — is a demo already running at http://127.0.0.1:${port}? Or pass --port.`);
@@ -332,7 +349,7 @@ export async function cmdImport(args: ParsedArgs): Promise<void> {
   const existing = existsSync(out) ? loadConfig({ path: out }).config : { servers: {} };
   const merged: DevtoolsConfig = {
     ...existing,
-    servers: { ...existing.servers, ...Object.fromEntries(entries.map((e) => [e.name, e.definition])) },
+    servers: { ...existing.servers, ...Object.fromEntries(entries.map((e) => [e.name, withClientOptions(e)])) },
   };
   writeFileSync(out, `${JSON.stringify(merged, null, 2)}\n`);
   info(`imported ${entries.length} server(s) from ${presetLabel} config ${path}`);
@@ -359,7 +376,11 @@ export async function cmdUse(args: ParsedArgs): Promise<void> {
     throw new CliError(`unknown client "${clientId}". Known: ${CLIENT_IDS}`);
   }
   const loaded = loadConfig({ path: flagString(args.flags, 'config') });
-  const entries = Object.entries(loaded.config.servers).map(([name, definition]) => ({ name, definition }));
+  const entries = Object.entries(loaded.config.servers).map(([name, definition]) => ({
+    name,
+    definition,
+    extra: definition.clientOptions,
+  }));
   if (entries.length === 0) {
     throw new CliError('no servers configured — run "mcp-devtools import --client <id>" first, or add servers to mcp-devtools.config.json');
   }
@@ -373,6 +394,7 @@ export async function cmdUse(args: ParsedArgs): Promise<void> {
   }
   const bin = (flagString(args.flags, 'bin') ?? DEFAULT_BIN).split(/\s+/).filter(Boolean);
   process.stdout.write(buildUseSnippet(entries, preset, { mode: mode === 'http' && preset.supportsUrl ? 'http' : 'stdio', port, bin }));
+  info(`paste it into ${preset.target}`);
 }
 
 export async function cmdList(args: ParsedArgs): Promise<void> {

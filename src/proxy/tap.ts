@@ -1,8 +1,8 @@
 import { spawn } from 'cross-spawn';
 import { startSession } from '../record/recorder.ts';
 import type { Store } from '../store/store.ts';
-import { errorMessage } from '../util/json.ts';
-import { CountingStdout, LineTap, deriveServerName, describeExit, inferLevel } from './stdio.ts';
+import { warn } from '../util/log.ts';
+import { CountingStdout, LineTap, deriveServerName, describeExit, explainSpawnError, inferLevel } from './stdio.ts';
 
 export interface TapOptions {
   store: Store;
@@ -81,8 +81,9 @@ export function runTap(opts: TapOptions): Promise<TapResult> {
         clearTimeout(eofTimer);
       }
       process.stdin.unpipe(stdinTap);
-      recorder.note('lifecycle', `server ${describeExit(code, signal)}`);
-      recorder.end(`server ${describeExit(code, signal)}`);
+      const outcome = spawnError ? `could not be started (${explainSpawnError(spawnError, opts.command)})` : describeExit(code, signal);
+      recorder.note('lifecycle', `server ${outcome}`);
+      recorder.end(`server ${outcome}`);
       // Don't exit while the last response is still buffered: wait for stdout.
       if (!outFinished) {
         await new Promise<void>((done) => out.once('finish', done));
@@ -90,8 +91,14 @@ export function runTap(opts: TapOptions): Promise<TapResult> {
       resolve({ code: code ?? (signal ? 1 : 0), sessionId });
     };
 
+    let spawnError: unknown = null;
+    // Node reports a failed spawn twice, as this error and then as an exit; the
+    // error is the one that says why, so it decides what the exit is called.
     const onChildError = (err: Error): void => {
-      recorder.note('lifecycle', `cannot start server: ${errorMessage(err)}`, { level: 'error' });
+      spawnError = err;
+      const why = `cannot start server: ${explainSpawnError(err, opts.command)}`;
+      warn(why);
+      recorder.note('lifecycle', why, { level: 'error' });
     };
 
     try {

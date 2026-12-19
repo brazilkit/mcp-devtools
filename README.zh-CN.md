@@ -208,6 +208,8 @@ Markdown 是为 issue 跟踪系统准备的：每个会话先有一张汇总表�
 
 服务器的写法和常见客户端配置一致，可以直接把一段 `mcpServers` 原样粘进来。带 `command` 的是 stdio 服务器（`args`、`env`、`cwd` 可选）；带 `url` 的是 Streamable HTTP 服务器，写了 `"type": "sse"` 则是旧版 SSE。字符串里的 `${env:NAME}` 和 `${env:NAME:-default}` 会从环境变量展开。
 
+`import` 还会把每个服务器在客户端一侧的设置（比如客户端自己的 `timeoutMs`）记在 `clientOptions` 下；代理不使用它们，`use` 会把它们放回去，所以把客户端切到代理不会改变它的超时时间。
+
 ## 安全与隐私
 
 - **默认只在本机。** 面板和代理绑定在 `127.0.0.1`。带有外来 `Host` 或 `Origin` 请求头的请求会被拒绝，所以你碰巧打开的网页无法操控这个代理。

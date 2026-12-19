@@ -110,7 +110,7 @@ export async function playDemoTraffic(hub: { url: string; serverUrl(name: string
   const doomed = await new MiniClient(url).connect({ name: 'zed', version: '0.190.0' });
   await doomed.call('read_file', { path: 'package.json' });
   await doomed.call('crash', {});
-  await doomed.close().catch(() => undefined);
+  // Nothing to close: the session ended with the server.
 
   // Replay the failed read with a corrected path, so a replay shows up too.
   const list = (await (await fetch(`${hub.url}/api/exchanges?name=demo&status=error&limit=20`)).json()) as {

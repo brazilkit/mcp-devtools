@@ -116,7 +116,56 @@ test('client configs are read from mcpServers or servers containers', async () =
 
     const empty = join(dir, 'empty.json');
     writeFileSync(empty, '{}');
-    assert.throws(() => readServerConfig(empty), /no "mcpServers" or "servers" object/);
+    assert.throws(() => readServerConfig(empty), /no "mcpServers", "servers" or "mcp.servers" object/);
+  } finally {
+    await removeDir(dir);
+  }
+});
+
+test('nested ZCode configs are read and unknown entry settings are carried on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mcp-devtools-zcode-'));
+  try {
+    // The shape of ~/.zcode/cli/config.json: the servers sit under "mcp", next to other settings.
+    const file = join(dir, 'config.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        plugins: { official: true },
+        mcp: {
+          servers: {
+            remote: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer t' } },
+            slow: { type: 'stdio', command: 'tool.exe', args: ['serve'], timeoutMs: 60000 },
+          },
+        },
+      }),
+    );
+    const result = readServerConfig(file);
+    assert.deepEqual(result.entries.map((e) => e.name), ['remote', 'slow']);
+    assert.deepEqual(result.entries[0]!.extra, undefined, 'a fully understood entry carries nothing extra');
+    assert.deepEqual(result.entries[1]!.extra, { timeoutMs: 60000 });
+
+    const zcode = findPreset('zcode')!;
+    const http = JSON.parse(buildUseSnippet(result.entries, zcode, { mode: 'http', port: 9223, bin: [] }));
+    assert.deepEqual(http, {
+      mcp: {
+        servers: {
+          remote: { type: 'http', url: 'http://127.0.0.1:9223/remote/mcp' },
+          slow: { type: 'http', url: 'http://127.0.0.1:9223/slow/mcp', timeoutMs: 60000 },
+        },
+      },
+    });
+
+    const wrapped = JSON.parse(buildUseSnippet(result.entries, zcode, { mode: 'stdio', port: 9223, bin: ['mcp-devtools'] }));
+    assert.deepEqual(wrapped.mcp.servers, {
+      remote: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer t' } },
+      slow: { type: 'stdio', command: 'mcp-devtools', args: ['run', '--name', 'slow', '--', 'tool.exe', 'serve'], timeoutMs: 60000 },
+    });
+
+    // ZCode is looked up where it keeps its config, not only in the compatibility fallback.
+    const zcodePaths = zcode.paths({ cwd: '/work/project', home: '/home/me', appData: undefined }).map((p) => p.replace(/\\/g, '/'));
+    assert.equal(zcodePaths[0], '/home/me/.zcode/cli/config.json');
+    assert.ok(zcodePaths.includes('/home/me/.agents/mcp.json'));
+    assert.ok(zcodePaths.includes('/work/project/.zcode/config.json'));
   } finally {
     await removeDir(dir);
   }
