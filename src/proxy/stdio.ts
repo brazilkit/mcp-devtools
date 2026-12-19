@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { Transform, Writable, type TransformCallback } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'cross-spawn';
 import type { EventLevel, UpstreamConfig } from '../store/types.ts';
+import { errorMessage } from '../util/json.ts';
 
 /** A line so large that parsing it would be pointless (and memory-hungry). */
 const MAX_LINE_BUFFER = 32 * 1024 * 1024;
@@ -90,6 +92,19 @@ export function describeExit(code: number | null, signal: NodeJS.Signals | null)
   return `exited with code ${code ?? 'unknown'}`;
 }
 
+/**
+ * Why a spawn failed, in terms of the configuration. A command that cannot be
+ * found is nearly always a path typo, or several words entered as one argument
+ * (how some clients' forms are filled in).
+ */
+export function explainSpawnError(err: unknown, command: string): string {
+  if ((err as NodeJS.ErrnoException | null)?.code !== 'ENOENT') {
+    return errorMessage(err);
+  }
+  const severalWords = /\s/.test(command) && !existsSync(command);
+  return `"${command}" was not found${severalWords ? ' (it contains spaces: if it is several words, each one must be its own argument)' : ''}`;
+}
+
 export function inferLevel(line: string): EventLevel {
   if (/\b(error|exception|traceback|fatal|panic|critical)\b/i.test(line)) {
     return 'error';
@@ -151,13 +166,18 @@ export class StdioServerEndpoint implements Endpoint {
         this.onlog?.('warn', `server stdin error: ${err.message}`);
       }
     });
+    // Node reports a failed spawn twice, as this error and then as an exit; the
+    // error is the one that says why, so it decides what the exit is called.
+    let spawnError: unknown = null;
     child.on('error', (err) => {
-      this.onlog?.('error', `cannot start server: ${err.message}`);
+      spawnError = err;
+      this.onlog?.('error', `cannot start server: ${explainSpawnError(err, this.cfg.command)}`);
     });
     child.on('close', (code, signal) => {
       this.exited = true;
       this.resolveExit?.();
-      this.onclose?.({ reason: describeExit(code, signal), code, signal });
+      const reason = spawnError ? `could not be started (${explainSpawnError(spawnError, this.cfg.command)})` : describeExit(code, signal);
+      this.onclose?.({ reason, code, signal });
     });
   }
 

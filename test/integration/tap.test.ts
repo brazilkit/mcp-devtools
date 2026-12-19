@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -187,6 +188,35 @@ test('`mcp-devtools <server cmd>` is a shorthand for `run -- <server cmd>`', asy
     assert.equal(session!.name, 'shorthand');
   } finally {
     store.close();
+    await removeDir(dir);
+  }
+});
+
+test('a server that cannot be started is named as such, not as an exit code', async () => {
+  const dir = tempDir();
+  const dbPath = join(dir, 'records.db');
+  const run = (server: string[]): Promise<{ code: number | null; stderr: string }> =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, tapArgs(dbPath, server));
+      let stderr = '';
+      child.stderr!.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      child.stdin!.end();
+      child.on('close', (code) => resolve({ code, stderr }));
+    });
+  try {
+    // How the mistake looks when a client's form is filled in: two paths in one argument.
+    const merged = await run([`${process.execPath} ${fixture('sdk-server.ts')}`]);
+    assert.match(merged.stderr, /cannot start server: ".*" was not found \(it contains spaces: if it is several words/);
+    const store = Store.open(dbPath);
+    const [session] = store.listSessions();
+    store.close();
+    assert.match(session!.endReason!, /server could not be started \(".*" was not found \(it contains spaces/);
+
+    const missing = await run(['definitely-not-a-command']);
+    assert.match(missing.stderr, /cannot start server: "definitely-not-a-command" was not found/);
+  } finally {
     await removeDir(dir);
   }
 });
