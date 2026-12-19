@@ -16,5 +16,6 @@ mcp-devtools.config.local.json
 .env
 .env.*
 
-# Browser automation scratch output
+# Tooling scratch output
 .playwright-mcp/
+.serena/
