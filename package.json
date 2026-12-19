@@ -1,6 +1,6 @@
 {
   "name": "mcp-devtools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local observability panel for MCP developers: a transparent proxy that records every tool call, with timeline, replay, mock and export.",
   "keywords": [
     "mcp",
