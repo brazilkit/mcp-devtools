@@ -11,13 +11,13 @@
     "debugging"
   ],
   "license": "MIT",
-  "homepage": "https://github.com/mcp-devtools/mcp-devtools#readme",
+  "homepage": "https://github.com/brazilkit/mcp-devtools#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mcp-devtools/mcp-devtools.git"
+    "url": "git+https://github.com/brazilkit/mcp-devtools.git"
   },
   "bugs": {
-    "url": "https://github.com/mcp-devtools/mcp-devtools/issues"
+    "url": "https://github.com/brazilkit/mcp-devtools/issues"
   },
   "type": "module",
   "engines": {

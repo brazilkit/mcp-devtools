@@ -7,7 +7,7 @@ Thanks for taking the time. This document covers what you need to get set up, ho
 You need Node.js 22.18 or later (the project runs TypeScript directly, without a build step, for tests and development) and npm.
 
 ```bash
-git clone https://github.com/mcp-devtools/mcp-devtools.git
+git clone https://github.com/brazilkit/mcp-devtools.git
 cd mcp-devtools
 npm install
 npm test
@@ -74,7 +74,9 @@ npm version 0.2.0            # updates package.json and package-lock.json, commi
 git push origin main v0.2.0  # pushing the tag is what publishes
 ```
 
-The [Release workflow](.github/workflows/release.yml) refuses a tag that does not match the version in `package.json`, then typechecks, builds, runs the tests and publishes to npm with a provenance attestation. It authenticates with the `NPM_TOKEN` repository secret, an npm access token that is allowed to publish this package.
+The [Release workflow](.github/workflows/release.yml) refuses a tag that does not match the version in `package.json`, then typechecks, builds, runs the tests and publishes to npm with a provenance attestation.
+
+Publishing authenticates through [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): the workflow exchanges the run's OIDC token for a short-lived npm token, so there is no long-lived token to leak. It works only when three things agree on `brazilkit/mcp-devtools` and `release.yml`: the trusted publisher in the package's settings on npmjs.com (with direct publishing allowed), `repository.url` in `package.json`, and the workflow itself. Until that is set up, npm falls back to the `NPM_TOKEN` repository secret; delete the secret and revoke the token once the first trusted publish has succeeded.
 
 ## Good first issues
 
