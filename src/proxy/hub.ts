@@ -12,6 +12,8 @@ import { ProxiedSession } from './session.ts';
 import { connectUpstream } from './upstream.ts';
 import type { Endpoint } from './stdio.ts';
 
+export type HubLogLevel = 'info' | 'warn';
+
 export interface HubOptions {
   config: DevtoolsConfig;
   store: Store;
@@ -23,6 +25,12 @@ export interface HubOptions {
   idleTimeoutMs?: number;
   /** Test hook: inject a custom fetch for HTTP upstreams. */
   http?: HttpEndpointOptions;
+  /**
+   * Terminal feedback: sessions opening and closing, and every request the hub
+   * refuses, so a client that cannot connect can be diagnosed from here.
+   * Never carries message bodies or credentials.
+   */
+  onlog?: (level: HubLogLevel, message: string) => void;
 }
 
 export interface Hub {
@@ -74,6 +82,16 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     void route(req, res);
   });
 
+  const log = (level: HubLogLevel, message: string): void => {
+    opts.onlog?.(level, message);
+  };
+
+  /** Answer a request the hub will not serve, and say why in the terminal. */
+  function refuse(res: ServerResponse, status: number, body: unknown, reason: string, level: HubLogLevel = 'warn'): void {
+    log(level, reason);
+    sendJson(res, status, body);
+  }
+
   function findMount(pathname: string): { mount: Mount | null; name: string } {
     const path = pathname.replace(/\/+$/, '').replace(/^\/+/, '');
     const name = path.endsWith('/mcp') ? path.slice(0, -'/mcp'.length) : path;
@@ -83,7 +101,12 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       if (!guard(req)) {
-        sendJson(res, 403, { error: 'Forbidden: requests with a foreign Host or Origin header are rejected' });
+        refuse(
+          res,
+          403,
+          { error: 'Forbidden: requests with a foreign Host or Origin header are rejected' },
+          `rejected ${req.method} ${req.url ?? '/'}: Host "${req.headers.host ?? ''}"${req.headers.origin ? ` and Origin "${req.headers.origin}"` : ''} do not belong to this proxy`,
+        );
         return;
       }
       const { pathname } = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -91,15 +114,18 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
       if (name && name !== '/') {
         if (!mount) {
           if (pathname.endsWith('/mcp')) {
-            sendJson(res, 404, {
-              error: `Unknown server "${name}". Configured: ${[...mounts.keys()].join(', ') || '(none)'}`,
-            });
+            refuse(
+              res,
+              404,
+              { error: `Unknown server "${name}". Configured: ${[...mounts.keys()].join(', ') || '(none)'}` },
+              `rejected ${req.method} ${pathname}: no server named "${name}" (configured: ${[...mounts.keys()].join(', ') || 'none'})`,
+            );
             return;
           }
         } else {
           if (req.method !== 'POST' && req.method !== 'GET' && req.method !== 'DELETE') {
             res.setHeader('allow', 'GET, POST, DELETE');
-            sendJson(res, 405, rpcError(-32601, 'Method not allowed'));
+            refuse(res, 405, rpcError(-32601, 'Method not allowed'), `rejected ${req.method} /${name}/mcp: only GET, POST and DELETE are spoken here`);
             return;
           }
           await handleIngress(req, res, mount, name);
@@ -108,6 +134,7 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
       }
       await opts.fallback(req, res);
     } catch (err) {
+      log('warn', `${req.method} ${req.url ?? '/'} failed: ${errorMessage(err)}`);
       if (!res.headersSent) {
         sendJson(res, 500, { error: errorMessage(err) });
       } else {
@@ -128,33 +155,37 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
     }, { maxBodyBytes: opts.maxBodyBytes });
     const ingress = new StreamableHttpIngress(id);
     const binding: Binding = { ingress, session, lastActivity: Date.now() };
-    const detach = (): void => {
-      mount.bindings.delete(id);
+    // The session closes itself from either end; make sure the map follows.
+    const detach = (reason: string): void => {
+      if (mount.bindings.delete(id)) {
+        log('info', `session on "/${name}/mcp" closed: ${reason}`);
+      }
     };
     session.attach(ingress, upstream);
-    // The session closes itself from either end; make sure the map follows.
     const onIngressClose = ingress.onclose;
     ingress.onclose = (info) => {
-      detach();
+      detach(info?.reason ?? 'the client went away');
       onIngressClose?.(info);
     };
     const onUpstreamClose = upstream.onclose;
     upstream.onclose = (info) => {
-      detach();
+      detach(`the server ${info?.reason ?? 'went away'}`);
       onUpstreamClose?.(info);
     };
     mount.bindings.set(id, binding);
     session.recorder.note('lifecycle', `session opened over HTTP (upstream: ${describeUpstream(mount.definition)})`);
+    log('info', `client connected to "/${name}/mcp"`);
     return binding;
   }
 
   async function handleIngress(req: IncomingMessage, res: ServerResponse, mount: Mount, name: string): Promise<void> {
     const sessionId = header(req, 'mcp-session-id');
     let binding = sessionId ? mount.bindings.get(sessionId) : undefined;
+    const at = `${req.method} /${name}/mcp`;
 
     if (req.method === 'POST') {
       if (!isJsonContentType(String(req.headers['content-type'] ?? ''))) {
-        sendJson(res, 415, rpcError(-32000, 'Unsupported Media Type: Content-Type must be application/json'));
+        refuse(res, 415, rpcError(-32000, 'Unsupported Media Type: Content-Type must be application/json'), `rejected ${at}: Content-Type must be application/json, got "${req.headers['content-type'] ?? ''}"`);
         return;
       }
       let body: string;
@@ -162,37 +193,38 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
         body = (await readBody(req, MAX_REQUEST_BODY)).toString('utf8');
       } catch (err) {
         if (err instanceof BodyTooLargeError) {
-          sendJson(res, 413, rpcError(-32000, `Request body exceeds ${err.limit} bytes`));
+          refuse(res, 413, rpcError(-32000, `Request body exceeds ${err.limit} bytes`), `rejected ${at}: request body exceeds ${err.limit} bytes`);
           return;
         }
-        sendJson(res, 400, rpcError(-32700, 'Could not read the request body'));
+        refuse(res, 400, rpcError(-32700, 'Could not read the request body'), `rejected ${at}: could not read the request body (${errorMessage(err)})`);
         return;
       }
       const parsed = safeJsonParse(body);
       if (!parsed.ok) {
-        sendJson(res, 400, rpcError(-32700, `Parse error: ${parsed.error}`));
+        refuse(res, 400, rpcError(-32700, `Parse error: ${parsed.error}`), `rejected ${at}: body is not JSON (${parsed.error})`);
         return;
       }
       if (sessionId && !binding) {
-        sendJson(res, 404, rpcError(-32001, 'Session not found'));
+        // A client that ends its session just after the server went away is a normal race, not a problem.
+        refuse(res, 404, rpcError(-32001, 'Session not found'), `${at} for session ${sessionId}, which has already ended`, 'info');
         return;
       }
       // Check the client before spawning anything, so a rejected request never leaks a session.
       const accept = String(req.headers['accept'] ?? '');
       if (!accept.includes('text/event-stream') && !accept.includes('application/json')) {
-        sendJson(res, 406, rpcError(-32000, 'Not Acceptable: client must accept application/json or text/event-stream'));
+        refuse(res, 406, rpcError(-32000, 'Not Acceptable: client must accept application/json or text/event-stream'), `rejected ${at}: the client must accept application/json or text/event-stream, got "${accept}"`);
         return;
       }
       if (!binding) {
         // A session is created by the initialize request; later requests must carry its id.
         if (!(isRecord(parsed.value) && parsed.value.method === 'initialize')) {
-          sendJson(res, 400, rpcError(-32600, 'Bad Request: Mcp-Session-Id header required'));
+          refuse(res, 400, rpcError(-32600, 'Bad Request: Mcp-Session-Id header required'), `rejected ${at}: a session starts with an initialize request, or carries Mcp-Session-Id`);
           return;
         }
         try {
           binding = await openBinding(mount, name);
         } catch (err) {
-          sendJson(res, 502, rpcError(-32603, `Cannot reach the server behind "${name}": ${errorMessage(err)}`));
+          refuse(res, 502, rpcError(-32603, `Cannot reach the server behind "${name}": ${errorMessage(err)}`), `cannot reach the server behind "${name}": ${errorMessage(err)}`);
           return;
         }
       }
@@ -203,7 +235,11 @@ export async function startHub(opts: HubOptions): Promise<Hub> {
 
     // GET (server → client stream) or DELETE (end of session).
     if (!binding) {
-      sendJson(res, sessionId ? 404 : 400, rpcError(sessionId ? -32001 : -32600, sessionId ? 'Session not found' : 'Bad Request: Mcp-Session-Id header required'));
+      if (sessionId) {
+        refuse(res, 404, rpcError(-32001, 'Session not found'), `${at} for session ${sessionId}, which has already ended`, 'info');
+        return;
+      }
+      refuse(res, 400, rpcError(-32600, 'Bad Request: Mcp-Session-Id header required'), `rejected ${at}: ${req.method} needs the Mcp-Session-Id of an open session`);
       return;
     }
     binding.lastActivity = Date.now();

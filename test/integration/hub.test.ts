@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { ServerDefinition } from '../../src/config/types.ts';
 import { createPanelHandler } from '../../src/panel/router.ts';
-import { startHub, type Hub } from '../../src/proxy/hub.ts';
+import { startHub, type Hub, type HubOptions } from '../../src/proxy/hub.ts';
 import { Store } from '../../src/store/store.ts';
 import { INITIALIZE, RawHttpClient, fixture, waitFor } from '../helpers.ts';
 
@@ -17,10 +17,10 @@ interface TestHub {
 }
 
 /** Starts a hub that is torn down when the test ends, whether it passed or failed. */
-async function startTestHub(t: TestContext, servers: Record<string, ServerDefinition>): Promise<TestHub> {
+async function startTestHub(t: TestContext, servers: Record<string, ServerDefinition>, onlog?: HubOptions['onlog']): Promise<TestHub> {
   const store = Store.memory();
   const panel = createPanelHandler({ store, mode: 'hub', port: 0, dbPath: ':memory:' });
-  const hub = await startHub({ config: { servers }, store, port: 0, host: '127.0.0.1', fallback: panel });
+  const hub = await startHub({ config: { servers }, store, port: 0, host: '127.0.0.1', fallback: panel, onlog });
   let closed = false;
   const ctx: TestHub = {
     hub,
@@ -286,6 +286,28 @@ test('a typo in the server name yields a helpful 404', async (t) => {
   assert.equal(res.status, 404);
   const body = (await res.json()) as { error: string };
   assert.match(body.error, /Unknown server "rw".*Configured: raw/);
+});
+
+test('the hub says what it refused and when sessions come and go', async (t) => {
+  // A client that cannot connect is diagnosed from these lines, so they name the cause.
+  const logs: string[] = [];
+  const saw = (line: string): void => assert.ok(logs.includes(line), `not logged. Got:\n${logs.join('\n')}`);
+  const ctx = await startTestHub(t, { raw: rawServer() }, (level, message) => logs.push(`${level} ${message}`));
+  const client = new RawHttpClient(ctx.hub.serverUrl('raw'));
+
+  assert.equal((await client.post(INITIALIZE)).status, 200);
+  saw('info client connected to "/raw/mcp"');
+
+  assert.equal((await client.postText('{}', { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await fetch(`${ctx.hub.url}/nope/mcp`, { method: 'POST', body: '{}' })).status, 404);
+  assert.equal((await client.post({ jsonrpc: '2.0', id: 9, method: 'tools/list' }, 'text/plain')).status, 406);
+  saw('warn rejected POST /raw/mcp: Content-Type must be application/json, got "text/plain"');
+  saw('warn rejected POST /nope/mcp: no server named "nope" (configured: raw)');
+  saw('warn rejected POST /raw/mcp: the client must accept application/json or text/event-stream, got "text/plain"');
+
+  assert.equal((await client.delete()).status, 200);
+  await waitFor(() => ctx.hub.activeSessions() === 0, { what: 'the session to end' });
+  saw('info session on "/raw/mcp" closed: client terminated the session');
 });
 
 test('server names that would shadow the panel are refused', async (t) => {

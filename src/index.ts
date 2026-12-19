@@ -1,5 +1,5 @@
 export { startHub, validateServerName } from './proxy/hub.ts';
-export type { Hub, HubOptions } from './proxy/hub.ts';
+export type { Hub, HubLogLevel, HubOptions } from './proxy/hub.ts';
 export { runTap } from './proxy/tap.ts';
 export type { TapOptions, TapResult } from './proxy/tap.ts';
 export { connectUpstream } from './proxy/upstream.ts';

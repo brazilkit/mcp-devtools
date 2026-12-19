@@ -18,7 +18,7 @@ import { playDemoTraffic } from '../demo/traffic.ts';
 import { runMock } from '../mock/mock.ts';
 import { createPanelHandler } from '../panel/router.ts';
 import { startPanel, type PanelServer } from '../panel/server.ts';
-import { startHub } from '../proxy/hub.ts';
+import { startHub, type HubLogLevel } from '../proxy/hub.ts';
 import { runTap } from '../proxy/tap.ts';
 import { Store } from '../store/store.ts';
 import { flagString, type ParsedArgs } from './args.ts';
@@ -90,6 +90,15 @@ function warnIfExposed(host: string): void {
   }
 }
 
+/** What the hub reports reaches the terminal: refused requests as warnings, sessions as notes. */
+function hubLog(level: HubLogLevel, message: string): void {
+  if (level === 'warn') {
+    warn(message);
+  } else {
+    info(message);
+  }
+}
+
 function onSignal(stop: () => Promise<void>): void {
   let stopping = false;
   const handle = (): void => {
@@ -129,6 +138,7 @@ export async function cmdStart(args: ParsedArgs): Promise<void> {
       fallback: panel,
       maxBodyBytes: config.maxBodyBytes,
       idleTimeoutMs: config.idleTimeoutMs,
+      onlog: hubLog,
     });
   } catch (err) {
     if (isAddrInUse(err)) {
@@ -263,7 +273,8 @@ export async function cmdDemo(args: ParsedArgs): Promise<void> {
   const panel = createPanelHandler({ store, mode: 'hub', port, dbPath, hubServers: config.servers });
   let hub: Awaited<ReturnType<typeof startHub>>;
   try {
-    hub = await startHub({ config, store, port, host: DEFAULT_HOST, fallback: panel });
+    // The demo's own traffic would be noise; only complaints reach the terminal.
+    hub = await startHub({ config, store, port, host: DEFAULT_HOST, fallback: panel, onlog: (level, message) => void (level === 'warn' && warn(message)) });
   } catch (err) {
     if (isAddrInUse(err)) {
       throw new CliError(`port ${port} is already in use — is a demo already running at http://127.0.0.1:${port}? Or pass --port.`);
