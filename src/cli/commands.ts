@@ -27,7 +27,7 @@ import { openBrowser } from '../util/open.ts';
 import { DEFAULT_HOST, DEFAULT_PORT, APP_DIR, defaultDbPath } from '../util/paths.ts';
 import { version } from '../util/version.ts';
 
-const DEFAULT_BIN = 'npx -y mcp-devtools';
+const DEFAULT_BIN = 'npx -y @brazilkit/mcp-devtools';
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 const CLIENT_IDS = CLIENT_PRESETS.map((p) => p.id).join(', ');
 const DEMO_PORT = 9230;

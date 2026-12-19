@@ -104,11 +104,11 @@ Options:
   --path <file>     import: a client config to read (default: the client's own file)
   --out <file>      import: where to write (default: ./mcp-devtools.config.json)
   --mode <mode>     use: http (default) or stdio
-  --bin <cmd>       use: how to launch mcp-devtools (default: "npx -y mcp-devtools")
+  --bin <cmd>       use: how to launch mcp-devtools (default: "npx -y @brazilkit/mcp-devtools")
   --session <id>    mock: the session to replay (default: latest)
   --yes             clear: skip the confirmation prompt
   -v, --version     Print the version
   -h, --help        Show this help
 
-Learn more: https://github.com/mcp-devtools/mcp-devtools
+Learn more: https://github.com/brazilkit/mcp-devtools
 `;
